@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF Upload (Cloudinary) - Thumbnails fix</title>
+
+  <style>
+    body { margin:0; padding:16px; font-family: system-ui, -apple-system, Arial, sans-serif; background:#f2f4f7; }
+    h1 { text-align:center; font-size:1.05rem; margin-bottom:12px; }
+    .card { background:white; border-radius:12px; padding:14px; box-shadow:0 4px 12px rgba(0,0,0,0.08); margin-bottom:14px; }
+    .btn { width:100%; padding:12px; font-size:1rem; background:#0d6efd; color:white; border:none; border-radius:10px; font-weight:600; }
+    input[type=file]{ display:none; }
+    .grid { display:grid; grid-template-columns: repeat(2,1fr); gap:12px; }
+    .item { background:white; border-radius:10px; overflow:hidden; box-shadow:0 2px 8px rgba(0,0,0,0.06); }
+    .thumb { width:100%; height:140px; object-fit:cover; background:#eee; }
+    .meta { padding:8px; font-size:0.85rem; }
+    .name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:6px; font-weight:600; }
+    .open { display:block; text-align:center; padding:6px; background:#f1f3f5; border-radius:6px; font-size:0.85rem; text-decoration:none; color:#0d6efd; font-weight:600; }
+    .status { text-align:center; font-size:0.85rem; margin-top:8px; color:#555; }
+  </style>
+</head>
+<body>
+
+<h1>📄 PDFs hochladen</h1>
+
+<div class="card">
+  <label class="btn">
+    PDFs auswählen
+    <input type="file" id="fileInput" accept="application/pdf" multiple>
+  </label>
+  <div class="status" id="status"></div>
+</div>
+
+<div class="grid" id="grid"></div>
+
+<script>
+/*********************************************************
+ * KONFIGURATION - nur diese beiden Werte anpassen:
+ *********************************************************/
+const CLOUD_NAME = "dbevz8t2n";      // <-- Trage hier dein Cloudinary cloud name ein
+const UPLOAD_PRESET = "unsigned_pdf";      // <-- Trage hier deinen unsigned preset ein
+
+/*********************************************************
+ * STATE (localStorage)
+ *********************************************************/
+const STORAGE_KEY = "cloudinary_pdfs_v1";
+let files = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+
+const grid = document.getElementById("grid");
+const fileInput = document.getElementById("fileInput");
+const statusDiv = document.getElementById("status");
+
+function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(files)); }
+
+/*********************************************************
+ * THUMBNAIL: erzeugen mit Cloudinary image/fetch
+ *
+ * Wir nutzen image/fetch/pg_1,w_... , f_auto  und als Ziel
+ * die gerade hochgeladene secure_url (encodeURIComponent).
+ *
+ * Vorteil: funktioniert zuverlässig unabhängig davon,
+ * ob die Datei als raw gespeichert wurde oder welche
+ * public_id/extension-Details bestehen. (Cloudinary caches
+ * das Ergebnis beim ersten Abruf.) 1
+ *********************************************************/
+function thumbnailFromSecureUrl(secureUrl, width = 400) {
+  // sichere Kodierung der remote-URL
+  const encoded = encodeURIComponent(secureUrl);
+  // pg_1 = erste Seite, w_{width} = Breite, f_auto = bestes Format
+  return `https://res.cloudinary.com/${CLOUD_NAME}/image/fetch/pg_1,w_${width},f_auto/${encoded}`;
+}
+
+/*********************************************************
+ * RENDER GRID
+ *********************************************************/
+function render() {
+  grid.innerHTML = "";
+
+  if (!files.length) {
+    grid.innerHTML = `<div style="padding:12px; color:#666">Noch keine PDFs hochgeladen.</div>`;
+    return;
+  }
+
+  files.forEach(item => {
+    const el = document.createElement("div");
+    el.className = "item";
+
+    // Thumbnail via fetch-URL (falls secure_url vorhanden)
+    const thumb = item.secure_url ? thumbnailFromSecureUrl(item.secure_url, 400) : '';
+
+    el.innerHTML = `
+      <img class="thumb" src="${thumb}" alt="Thumbnail">
+      <div class="meta">
+        <div class="name">${escapeHtml(item.name)}</div>
+        <a class="open" href="${item.url}" target="_blank" rel="noopener">Öffnen</a>
+      </div>
+    `;
+    grid.appendChild(el);
+  });
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+/*********************************************************
+ * UPLOAD (unsigned) - gleiche Technik wie vorher
+ *********************************************************/
+function uploadPdf(file) {
+  return new Promise((resolve, reject) => {
+    const url = `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/raw/upload`;
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('upload_preset', UPLOAD_PRESET);
+    // resource_type raw ist OK; Cloudinary liefert secure_url im Response
+
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          const res = JSON.parse(xhr.responseText);
+          resolve(res);
+        } catch (e) {
+          reject(e);
+        }
+      } else {
+        reject(new Error('Upload fehlgeschlagen: ' + xhr.status + ' ' + xhr.responseText));
+      }
+    };
+    xhr.onerror = () => reject(new Error('Netzwerkfehler beim Upload'));
+    xhr.send(fd);
+  });
+}
+
+/*********************************************************
+ * HANDLER: dateiauswahl
+ *********************************************************/
+fileInput.addEventListener('change', async (e) => {
+  const selected = Array.from(e.target.files || []);
+  if (!selected.length) return;
+
+  statusDiv.textContent = "Upload läuft…";
+
+  for (const file of selected) {
+    try {
+      const res = await uploadPdf(file);
+
+      // res.secure_url = direkte PDF-URL (funktioniert auf Mobilgeräte)
+      // res.public_id ggf. nutzbar, wir verwenden secure_url für Sicherheit
+      files.unshift({
+        name: file.name,
+        url: res.secure_url,
+        secure_url: res.secure_url,
+        public_id: res.public_id || null
+      });
+
+      save();
+      render();
+    } catch (err) {
+      console.error('Upload error', err);
+      alert('Fehler beim Upload: ' + (err.message || err));
+    }
+  }
+
+  statusDiv.textContent = "Fertig";
+  fileInput.value = '';
+});
+
+/*********************************************************
+ * INIT
+ *********************************************************/
+render();
+</script>
+
+</body>
+</html>
