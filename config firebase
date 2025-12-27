@@ -1,13 +1,13 @@
 const firebaseConfig = {
-
-  apiKey: "AIzaSyDBKsmrkO1UVq3IrRa1vKJImQeCoe1DEmY",
-  authDomain: "pdfx-38c63.firebaseapp.com",
-  projectId: "pdfx-38c63",
-  storageBucket: "pdfx-38c63.firebasestorage.app",
-  messagingSenderId: "809199085890",
-  appId: "1:809199085890:web:5f5c5a9da08f6360ebc0db"
-  
+  apiKey: "AIzaSyC00V8KBleQvkuj8gClJWiw2_vId2ZY1MA",
+  authDomain: "pdfc-cc7b6.firebaseapp.com",
+  databaseURL: "https://pdfc-cc7b6-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "pdfc-cc7b6",
+  storageBucket: "pdfc-cc7b6.firebasestorage.app",
+  messagingSenderId: "760725862514",
+  appId: "1:760725862514:web:1970e006475e5636236aeb"
 };
+
 
 
   const cloudName = "dbevz8t2n";
