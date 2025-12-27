@@ -1,0 +1,28 @@
+const firebaseConfig = {
+
+  apiKey: "AIzaSyDBKsmrkO1UVq3IrRa1vKJImQeCoe1DEmY",
+  authDomain: "pdfx-38c63.firebaseapp.com",
+  projectId: "pdfx-38c63",
+  storageBucket: "pdfx-38c63.firebasestorage.app",
+  messagingSenderId: "809199085890",
+  appId: "1:809199085890:web:5f5c5a9da08f6360ebc0db"
+  
+};
+
+
+  const cloudName = "dbevz8t2n";
+  const uploadPreset = "unsigned_upload";
+  
+  unsigned_pdf
+  
+  
+  
+  rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

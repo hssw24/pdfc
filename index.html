@@ -1,179 +1,377 @@
 <!DOCTYPE html>
 <html lang="de">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>PDF Upload (Cloudinary) - Thumbnails fix</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>PDF Sync (Cloudinary + Firebase) — mobil & einfach</title>
 
+  <!-- Styling: mobil-optimiert, schlicht -->
   <style>
-    body { margin:0; padding:16px; font-family: system-ui, -apple-system, Arial, sans-serif; background:#f2f4f7; }
-    h1 { text-align:center; font-size:1.05rem; margin-bottom:12px; }
-    .card { background:white; border-radius:12px; padding:14px; box-shadow:0 4px 12px rgba(0,0,0,0.08); margin-bottom:14px; }
-    .btn { width:100%; padding:12px; font-size:1rem; background:#0d6efd; color:white; border:none; border-radius:10px; font-weight:600; }
-    input[type=file]{ display:none; }
-    .grid { display:grid; grid-template-columns: repeat(2,1fr); gap:12px; }
-    .item { background:white; border-radius:10px; overflow:hidden; box-shadow:0 2px 8px rgba(0,0,0,0.06); }
-    .thumb { width:100%; height:140px; object-fit:cover; background:#eee; }
-    .meta { padding:8px; font-size:0.85rem; }
-    .name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-bottom:6px; font-weight:600; }
-    .open { display:block; text-align:center; padding:6px; background:#f1f3f5; border-radius:6px; font-size:0.85rem; text-decoration:none; color:#0d6efd; font-weight:600; }
-    .status { text-align:center; font-size:0.85rem; margin-top:8px; color:#555; }
+    :root { --accent:#0d6efd; --muted:#6c757d; --card:#fff;}
+    *{box-sizing:border-box}
+    body{
+      margin:0; padding:16px;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial;
+      background:#f4f6f8; color:#111;
+    }
+    header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+    h1{font-size:1rem;margin:0}
+    small{color:var(--muted)}
+    .card{background:var(--card);padding:12px;border-radius:12px;box-shadow:0 6px 20px rgba(10,20,40,0.06);margin-bottom:12px}
+    .btn{display:inline-block;padding:12px;border-radius:10px;background:var(--accent);color:white;font-weight:700;border:0;width:100%}
+    .btn.ghost{background:transparent;color:var(--accent);border:1px solid rgba(13,110,253,0.12)}
+    input[type=file]{display:none}
+    .status{margin-top:10px;color:var(--muted);font-size:0.92rem;text-align:center}
+    .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+    .item{background:#fff;border-radius:10px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,0.05)}
+    .thumb{width:100%;height:140px;object-fit:cover;background:#eee;display:block}
+    .meta{padding:8px;font-size:0.9rem}
+    .name{font-weight:700;margin-bottom:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .row{display:flex;gap:8px;align-items:center}
+    .open{flex:1;text-align:center;padding:8px;border-radius:8px;background:#f1f3f5;color:var(--accent);text-decoration:none;font-weight:700}
+    .delete{padding:8px;border-radius:8px;background:#ffecec;color:#b71c1c;border:0;font-weight:700}
+    .muted{color:var(--muted);font-size:0.85rem}
+    @media (max-width:420px){
+      .grid{grid-template-columns:repeat(2,1fr)}
+      .thumb{height:110px}
+    }
   </style>
 </head>
 <body>
 
-<h1>📄 PDFs hochladen</h1>
+  <header>
+    <div>
+      <h1>📄 PDF Sync</h1>
+      <small>Upload zu Cloudinary — Metadaten in Firebase (für Austausch zwischen Geräten)</small>
+    </div>
+    <div style="width:120px;text-align:right">
+      <button id="btnSignOut" class="btn ghost" style="width:100%;">Sign out</button>
+    </div>
+  </header>
 
-<div class="card">
-  <label class="btn">
-    PDFs auswählen
-    <input type="file" id="fileInput" accept="application/pdf" multiple>
-  </label>
-  <div class="status" id="status"></div>
-</div>
+  <div class="card">
+    <!-- Datei-Input: versteckt, wird per Label getriggert -->
+    <label class="btn" id="btnSelect">
+      PDFs auswählen
+      <input type="file" id="fileInput" accept="application/pdf" multiple>
+    </label>
 
-<div class="grid" id="grid"></div>
+    <div style="display:flex;gap:8px;margin-top:8px">
+      <button id="btnClearLocal" class="btn ghost" style="flex:1">Liste lokal leeren</button>
+      <button id="btnRefresh" class="btn ghost" style="flex:1">Liste neu laden</button>
+    </div>
 
-<script>
-/*********************************************************
- * KONFIGURATION - nur diese beiden Werte anpassen:
- *********************************************************/
-const CLOUD_NAME = "dbevz8t2n";      // <-- Trage hier dein Cloudinary cloud name ein
-const UPLOAD_PRESET = "unsigned_pdf";      // <-- Trage hier deinen unsigned preset ein
+    <div class="status" id="status">Bitte eine oder mehrere PDFs wählen</div>
+  </div>
 
-/*********************************************************
- * STATE (localStorage)
- *********************************************************/
-const STORAGE_KEY = "cloudinary_pdfs_v1";
-let files = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+  <!-- Grid mit Thumbnails und Aktionen -->
+  <div id="grid" class="grid"></div>
 
-const grid = document.getElementById("grid");
-const fileInput = document.getElementById("fileInput");
-const statusDiv = document.getElementById("status");
+  <!-- Firebase (compat) SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
 
-function save() { localStorage.setItem(STORAGE_KEY, JSON.stringify(files)); }
+  <script>
+  /**************************************************************************
+   * KONFIGURATION (EINTRAGEN!)
+   * - CLOUD_NAME: dein Cloudinary cloud name
+   * - UPLOAD_PRESET: Name deines unsigned upload preset
+   * - FIREBASE CONFIG: dein Firebase web app config (aus Console kopieren)
+   *
+   * Nur diese Werte musst du anpassen.
+   **************************************************************************/
+  const CLOUD_NAME = "dbevz8t2n";     // <-- hier eintragen
+  const UPLOAD_PRESET = "unsigned_pdf";     // <-- hier eintragen
 
-/*********************************************************
- * THUMBNAIL: erzeugen mit Cloudinary image/fetch
- *
- * Wir nutzen image/fetch/pg_1,w_... , f_auto  und als Ziel
- * die gerade hochgeladene secure_url (encodeURIComponent).
- *
- * Vorteil: funktioniert zuverlässig unabhängig davon,
- * ob die Datei als raw gespeichert wurde oder welche
- * public_id/extension-Details bestehen. (Cloudinary caches
- * das Ergebnis beim ersten Abruf.) 1
- *********************************************************/
-function thumbnailFromSecureUrl(secureUrl, width = 400) {
-  // sichere Kodierung der remote-URL
-  const encoded = encodeURIComponent(secureUrl);
-  // pg_1 = erste Seite, w_{width} = Breite, f_auto = bestes Format
-  return `https://res.cloudinary.com/${CLOUD_NAME}/image/fetch/pg_1,w_${width},f_auto/${encoded}`;
-}
+  // Firebase config: ersetze das Objekt mit deinem Firebase-Webapp-Config
+  // (Beispiel: kopiere aus Firebase Console -> Project Settings -> Your apps -> SDK config)
+  const firebaseConfig = {
+  apiKey: "AIzaSyDBKsmrkO1UVq3IrRa1vKJImQeCoe1DEmY",
+  authDomain: "pdfx-38c63.firebaseapp.com",
+  projectId: "pdfx-38c63",
+  storageBucket: "pdfx-38c63.firebasestorage.app",
+  messagingSenderId: "809199085890",
+  appId: "1:809199085890:web:5f5c5a9da08f6360ebc0db"
+    // ggf. weitere Felder (messagingSenderId etc.) sind ok
+  };
 
-/*********************************************************
- * RENDER GRID
- *********************************************************/
-function render() {
-  grid.innerHTML = "";
+  /**************************************************************************
+   * INITIALISIERUNG Firebase
+   **************************************************************************/
+  firebase.initializeApp(firebaseConfig);
+  const auth = firebase.auth();
+  const db = firebase.firestore();
 
-  if (!files.length) {
-    grid.innerHTML = `<div style="padding:12px; color:#666">Noch keine PDFs hochgeladen.</div>`;
-    return;
-  }
+  // Globale UI-Elemente
+  const fileInput = document.getElementById('fileInput');
+  const btnSelect = document.getElementById('btnSelect');
+  const btnClearLocal = document.getElementById('btnClearLocal');
+  const btnRefresh = document.getElementById('btnRefresh');
+  const btnSignOut = document.getElementById('btnSignOut');
+  const statusDiv = document.getElementById('status');
+  const grid = document.getElementById('grid');
 
-  files.forEach(item => {
-    const el = document.createElement("div");
-    el.className = "item";
-
-    // Thumbnail via fetch-URL (falls secure_url vorhanden)
-    const thumb = item.secure_url ? thumbnailFromSecureUrl(item.secure_url, 400) : '';
-
-    el.innerHTML = `
-      <img class="thumb" src="${thumb}" alt="Thumbnail">
-      <div class="meta">
-        <div class="name">${escapeHtml(item.name)}</div>
-        <a class="open" href="${item.url}" target="_blank" rel="noopener">Öffnen</a>
-      </div>
-    `;
-    grid.appendChild(el);
-  });
-}
-
-function escapeHtml(s) {
-  return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-}
-
-/*********************************************************
- * UPLOAD (unsigned) - gleiche Technik wie vorher
- *********************************************************/
-function uploadPdf(file) {
-  return new Promise((resolve, reject) => {
-    const url = `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/raw/upload`;
-    const fd = new FormData();
-    fd.append('file', file);
-    fd.append('upload_preset', UPLOAD_PRESET);
-    // resource_type raw ist OK; Cloudinary liefert secure_url im Response
-
-    const xhr = new XMLHttpRequest();
-    xhr.open('POST', url);
-
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try {
-          const res = JSON.parse(xhr.responseText);
-          resolve(res);
-        } catch (e) {
-          reject(e);
-        }
-      } else {
-        reject(new Error('Upload fehlgeschlagen: ' + xhr.status + ' ' + xhr.responseText));
-      }
-    };
-    xhr.onerror = () => reject(new Error('Netzwerkfehler beim Upload'));
-    xhr.send(fd);
-  });
-}
-
-/*********************************************************
- * HANDLER: dateiauswahl
- *********************************************************/
-fileInput.addEventListener('change', async (e) => {
-  const selected = Array.from(e.target.files || []);
-  if (!selected.length) return;
-
-  statusDiv.textContent = "Upload läuft…";
-
-  for (const file of selected) {
+  /**************************************************************************
+   * ANONYME AUTHENTIFIZIERUNG
+   * Wir melden Nutzer automatisch anonym an, damit Firestore-Security-Rules
+   * schreiben/ löschen können (nur angemeldete User dürfen schreiben).
+   **************************************************************************/
+  async function signInAnonymously() {
     try {
-      const res = await uploadPdf(file);
-
-      // res.secure_url = direkte PDF-URL (funktioniert auf Mobilgeräte)
-      // res.public_id ggf. nutzbar, wir verwenden secure_url für Sicherheit
-      files.unshift({
-        name: file.name,
-        url: res.secure_url,
-        secure_url: res.secure_url,
-        public_id: res.public_id || null
-      });
-
-      save();
-      render();
+      const usercred = await auth.signInAnonymously();
+      console.log('Signed in anonymously:', usercred.user.uid);
+      status('Angemeldet (UID: ' + usercred.user.uid + ')');
     } catch (err) {
-      console.error('Upload error', err);
-      alert('Fehler beim Upload: ' + (err.message || err));
+      console.error('Auth error', err);
+      status('Auth error: ' + (err.message || err));
     }
   }
 
-  statusDiv.textContent = "Fertig";
-  fileInput.value = '';
-});
+  // Sign out (für Anfänger: ermöglicht neue anonymous uid zu erzeugen)
+  btnSignOut.addEventListener('click', async () => {
+    await auth.signOut();
+    status('Abgemeldet');
+    // Nach Abmeldung erneut anmelden
+    signInAnonymously();
+  });
 
-/*********************************************************
- * INIT
- *********************************************************/
-render();
-</script>
+  /**************************************************************************
+   * THUMBNAIL GENERIEREN (Cloudinary fetch)
+   * Wir bauen eine Fetch-URL, die Cloudinary anweist, die erste Seite (pg_1)
+   * als Bild zurückzugeben. Das ist robust & mobil-kompatibel.
+   **************************************************************************/
+  function thumbnailFromSecureUrl(secureUrl, width = 400) {
+    if (!secureUrl) return placeholder();
+    const encoded = encodeURIComponent(secureUrl);
+    return `https://res.cloudinary.com/${CLOUD_NAME}/image/fetch/pg_1,w_${width},f_auto/${encoded}`;
+  }
 
+  function placeholder() {
+    // kleines SVG als DataURL-Fallback
+    const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='400' height='300'><rect width='100%' height='100%' fill='#efefef'/><text x='50%' y='50%' dominant-baseline='middle' text-anchor='middle' fill='#999' font-size='24'>PDF</text></svg>`;
+    return 'data:image/svg+xml;base64,' + btoa(svg);
+  }
+
+  /**************************************************************************
+   * UPLOAD zu Cloudinary (unsigned), Return: parsed JSON Response
+   **************************************************************************/
+  function uploadToCloudinary(file, onProgress) {
+    return new Promise((resolve, reject) => {
+      const url = `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/raw/upload`;
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('upload_preset', UPLOAD_PRESET);
+
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', url);
+
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && typeof onProgress === 'function') {
+          onProgress(Math.round((e.loaded / e.total) * 100));
+        }
+      };
+
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            const res = JSON.parse(xhr.responseText);
+            resolve(res);
+          } catch (err) { reject(err); }
+        } else {
+          reject(new Error('Upload failed: ' + xhr.status + ' ' + xhr.responseText));
+        }
+      };
+
+      xhr.onerror = () => reject(new Error('Network error during upload'));
+      xhr.send(fd);
+    });
+  }
+
+  /**************************************************************************
+   * Firestore: Metadaten speichern
+   * Collection: "pdfs"
+   * Stored fields: name, url (secure_url), public_id, uid, createdAt
+   **************************************************************************/
+  async function saveMetadataToFirestore(meta) {
+    // meta: { name, url, public_id, uid }
+    return db.collection('pdfs').add({
+      name: meta.name,
+      url: meta.url,
+      public_id: meta.public_id || null,
+      uid: meta.uid,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+  }
+
+  /**************************************************************************
+   * UI: Render-Funktion
+   * Die Liste basiert auf Firestore-Docs (Echtzeit via onSnapshot).
+   * Jeder Eintrag: Thumbnail (via Cloudinary fetch), Name, Öffnen, Löschen (falls uploader)
+   **************************************************************************/
+  function renderListFromDocs(docs) {
+    grid.innerHTML = '';
+    if (!docs.length) {
+      grid.innerHTML = `<div style="padding:12px;color:var(--muted)">Noch keine PDFs vorhanden.</div>`;
+      return;
+    }
+
+    docs.forEach(doc => {
+      const data = doc.data();
+      const id = doc.id;
+      const name = data.name || 'unnamed.pdf';
+      const url = data.url || '';
+      const publicId = data.public_id || null;
+      const uid = data.uid || null;
+
+      const item = document.createElement('div');
+      item.className = 'item';
+
+      // Thumbnail: erzeugt via fetch-URL (robust)
+      const thumb = thumbnailFromSecureUrl(url, 400);
+
+      item.innerHTML = `
+        <img class="thumb" src="${thumb}" alt="thumb">
+        <div class="meta">
+          <div class="name" title="${escapeHtml(name)}">${escapeHtml(name)}</div>
+          <div class="row">
+            <a class="open" href="${url}" target="_blank" rel="noopener">Öffnen</a>
+            <button class="delete" data-id="${id}" data-uid="${uid}">Löschen</button>
+          </div>
+          <div class="muted" style="margin-top:6px">Uploaded by: ${uid ? uid.substring(0,8) : 'unknown'}</div>
+        </div>
+      `;
+
+      // Delete-Button: nur erfolgreich, wenn aktueller Benutzer uploader ist
+      const btnDel = item.querySelector('.delete');
+      btnDel.addEventListener('click', async (e) => {
+        const docId = e.currentTarget.dataset.id;
+        const ownerUid = e.currentTarget.dataset.uid;
+        const me = auth.currentUser;
+        if (!me) { alert('Nicht angemeldet'); return; }
+        if (ownerUid !== me.uid) {
+          alert('Löschen nur vom Uploader möglich.');
+          return;
+        }
+        if (!confirm('Diesen Eintrag löschen? (Datei bleibt in Cloudinary erhalten)')) return;
+        try {
+          await db.collection('pdfs').doc(docId).delete();
+        } catch (err) {
+          console.error('Delete error', err);
+          alert('Löschen fehlgeschlagen: ' + (err.message || err));
+        }
+      });
+
+      grid.appendChild(item);
+    });
+  }
+
+  // Safe HTML escape
+  function escapeHtml(s){ return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
+
+  /**************************************************************************
+   * Echtzeit-Liste (Realtime): wir hören auf die Collection "pdfs"
+   * Sortierung: newest first
+   **************************************************************************/
+  let unsubscribe = null;
+  function startRealtimeListener() {
+    if (unsubscribe) unsubscribe();
+    unsubscribe = db.collection('pdfs')
+      .orderBy('createdAt','desc')
+      .limit(200)
+      .onSnapshot(snapshot => {
+        renderListFromDocs(snapshot.docs);
+      }, err => {
+        console.error('Listener error', err);
+        status('Listener error: ' + (err.message || err));
+      });
+  }
+
+  /**************************************************************************
+   * Handler: Dateien auswählen + Upload + Metadaten speichern
+   **************************************************************************/
+  fileInput.addEventListener('change', async (e) => {
+    const selected = Array.from(e.target.files || []);
+    if (!selected.length) return;
+    const me = auth.currentUser;
+    if (!me) {
+      alert('Bitte warten, Anmeldung läuft...');
+      return;
+    }
+
+    status('Upload startet…');
+
+    for (const file of selected) {
+      // kleine Sicherheit: nur PDF akzeptieren
+      if (file.type !== 'application/pdf') {
+        alert('Nur PDF-Dateien erlaubt: ' + file.name);
+        continue;
+      }
+
+      try {
+        // Upload zu Cloudinary (unsigned)
+        const res = await uploadToCloudinary(file, (pct) => {
+          status(`Uploading ${file.name}: ${pct}%`);
+        });
+
+        // res.secure_url ist die direkte PDF-URL – nutzen wir
+        const meta = {
+          name: file.name,
+          url: res.secure_url,
+          public_id: res.public_id || null,
+          uid: me.uid
+        };
+
+        // Speichere Metadaten in Firestore (damit andere Geräte die Datei sehen)
+        await saveMetadataToFirestore(meta);
+        status('Upload & Metadaten gespeichert: ' + file.name);
+      } catch (err) {
+        console.error('Upload/Save error', err);
+        alert('Fehler bei ' + file.name + ': ' + (err.message || err));
+      }
+    }
+
+    // Input zurücksetzen, Status zurücksetzen
+    fileInput.value = '';
+    status('Fertig');
+  });
+
+  /**************************************************************************
+   * Buttons: Clear local list (nur UI), refresh (manueller Listener reset)
+   **************************************************************************/
+  btnClearLocal.addEventListener('click', () => {
+    if (!confirm('Lokale Anzeige leeren? (Dies löscht NICHT die Firestore-Einträge)')) return;
+    grid.innerHTML = '';
+  });
+  btnRefresh.addEventListener('click', () => {
+    startRealtimeListener();
+    status('Liste neu geladen');
+  });
+
+  /**************************************************************************
+   * Hilfsfunktion Statusanzeige
+   **************************************************************************/
+  function status(text) {
+    statusDiv.textContent = text;
+  }
+
+  /**************************************************************************
+   * Start: Auth anstoßen und Listener starten
+   **************************************************************************/
+  auth.onAuthStateChanged(user => {
+    if (user) {
+      console.log('onAuthStateChanged: signed in', user.uid);
+      status('Angemeldet (UID: ' + user.uid + ')');
+      startRealtimeListener();
+    } else {
+      console.log('onAuthStateChanged: no user, sign in anonymously');
+      signInAnonymously();
+    }
+  });
+
+  // Initial call: falls noch nicht angemeldet
+  if (!auth.currentUser) signInAnonymously();
+
+  </script>
 </body>
 </html>
